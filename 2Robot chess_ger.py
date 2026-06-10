@@ -27,6 +27,9 @@ class Position:
         self.y = pos[1]
         self._data = pos
 
+    def clone(self):
+        return Position(self._data)
+
     def as_tuple(self) -> tuple[int, int]:
         return self._data
 
@@ -38,7 +41,7 @@ class Position:
 
     def __add__(self, other):
         if type(other) is not Position:
-            raise ValueError(f"Can't add type {type(other)} to type position")
+            raise TypeError(f"Can't add type {type(other)} to type position")
         return Position((self.x + other.x, self.y + other.y))
 
     def reverse(self):
@@ -46,22 +49,22 @@ class Position:
 
     def __sub__(self, other):
         if type(other) is not Position:
-            raise ValueError(f"Can't subtract type {type(other)} from type position")
+            raise TypeError(f"Can't subtract type {type(other)} from type position")
         return Position((self.x - other.x, self.y - other.y))
 
     def __mul__(self, other):
         if type(other) is not int:
-            raise ValueError(f"Multiplication only allowed with int and not with {type(other)}")
+            raise TypeError(f"Multiplication only allowed with int and not with {type(other)}")
         return Position((self.x * other, self.y * other))
 
     def __eq__(self, other):
         if type(other) is not Position:
-            raise ValueError(f"Can't compare type {type(other)} to type position")
+            raise TypeError(f"Can't compare type {type(other)} to type position")
         return self.x == other.x and self.y == other.y
 
     def __iter__(self):
         yield self.x
-        yield self
+        yield self.y
 
     def __getitem__(self, index: int):
         return self._data[index]
@@ -85,6 +88,19 @@ class Piece(ABC):
 
     def type(self):
         return type(self)
+
+    def capture(self):
+        pass
+
+    def move(self, dest: Position):
+        if dest not in self.possible_moves():
+            raise ValueError("Can not move to this position")
+        prev = self.pos.clone()
+        if not self.tabla.is_empty(dest):
+            self.tabla.get_piece(dest).capture()
+        self.tabla.set_piece(dest, self)
+        self.tabla.set_empty(prev)
+
 
     @abstractmethod
     def possible_moves(self) -> set[tuple[int, int]]:
@@ -232,6 +248,8 @@ class Pawn(Piece):
             if self.tabla.get_piece(jobb_utes).color is not self.color:  # ellenkezo szin
                 moves.add(jobb_utes)
 
+        # TODO en passant
+
         return moves
 
 
@@ -266,7 +284,7 @@ class Tabla:
     def position_range():
         return range(0, 8)
 
-    def is_empty(self, pos: tuple[int, int]) -> bool:
+    def is_empty(self, pos: Position) -> bool:
         return self.get_piece((pos[0], pos[1])).type() is Empty
 
     @overload
@@ -283,252 +301,11 @@ class Tabla:
     def get_piece_cords(self, oszlop: int, sor: int):
         return self.get_piece((oszlop, sor))
 
-    def set_piece(self, pos: tuple[int, int], piece: Piece) -> None:
+    def set_piece(self, pos: Position, piece: Piece) -> None:
         self.tabla[pos[0]][pos[1]] = piece
 
-    def possible_moves(self,  pos: tuple[int, int]) -> set[tuple[int, int]]:
-        piece = self.get_piece(pos)
-        set_temporary: set[tuple[int, int]] = set()
-        különleges_set_temporary = set()
-        jelenlegi_color = self.get_piece(pos).color
-        if type(piece) == Pawn:
-            set_temporary.update(piece.possible_moves())
-        elif type(piece) == King:
-                iranyok = set(product([0,1,-1], repeat=2))
-                iranyok.remove((0,0))
-                for irany in iranyok:
-                    if (pos[0]+irany[0]-1)>7 or (pos[1]+irany[1]-1)>7 or (pos[0]+irany[0]-1)<0 or (pos[1]+irany[1]-1)<0:
-                        continue
-                    cel_color = self.tabla[pos[0]+irany[0]-1][pos[1]+irany[1]-1].color
-                    if type(self.tabla[pos[0]+irany[0]-1][pos[1]+irany[1]-1]) == Empty : set_temporary.add((pos[0]+irany[0], pos[1]+irany[1]))
-                    elif jelenlegi_color == cel_color: continue
-                    elif jelenlegi_color != cel_color:
-                        set_temporary.add((pos[0]+irany[0], pos[1]+irany[1]))
-                if self.get_piece(pos).can_castle:
-                    if self.tabla[pos[0]-1][pos[1]-1+3].can_castle == True and type(self.tabla[pos[0]-1][pos[1]-1+2]) == Empty and type(self.tabla[pos[0]-1][pos[1]-1+1]) == Empty :
-                        különleges_set_temporary.add((pos[0], pos[1]+3))
-                    if self.tabla[pos[0]-1][pos[1]-1-4].can_castle == True and type(self.tabla[pos[0]-1][pos[1]-1-3]) == Empty and type(self.tabla[pos[0]-1][pos[1]-1-2]) == Empty  and type(self.tabla[pos[0]-1][pos[1]-1-1]) == Empty:
-                        különleges_set_temporary.add((pos[0], pos[1]-4))
-
-                '''sakkban való levést majd ide!'''
-        elif type(piece) == Rook:
-            for m in range(1,8-pos[0]):
-                if type(self.tabla[pos[0]+m-1][pos[1]-1]) == Empty:
-                    set_temporary.add((pos[0]+m, pos[1]))
-                else:
-                    if self.tabla[pos[0]+m-1][pos[1]-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]+m, pos[1]))
-                        break
-            for n in range(1,pos[0]):
-                if type(self.tabla[pos[0]-n-1][pos[1]-1]) == Empty:
-                    set_temporary.add((pos[0]-n, pos[1]))
-                else:
-                    if self.tabla[pos[0]-n-1][pos[1]-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-n, pos[1]))
-                        break
-            for s in range(1,8-pos[1]):
-                if type(self.tabla[pos[0]-1][pos[1]+s-1]) == Empty:
-                    set_temporary.add((pos[0], pos[1]+s))
-                else:
-                    if self.tabla[pos[0]-1][pos[1]+s-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0], pos[1]+s))
-                        break
-            for z in range(1,pos[1]):
-                if type(self.tabla[pos[0]-1][pos[1]-z-1]) == Empty:
-                    set_temporary.add((pos[0], pos[1]-z))
-                else:
-                    if self.tabla[pos[0]-1][pos[1]-z-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0], pos[1]-z))
-                        break
-        elif type(piece) == Queen:
-            for m in range(1,min(8-pos[0]+1, pos[1])):
-                if type(self.tabla[pos[0]+m-1][pos[1]-m-1]) == Empty:
-                    set_temporary.add((pos[0]+m, pos[1]-m))
-                else:
-                    if self.tabla[pos[0]+m-1][pos[1]-m-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]+m, pos[1]-m))
-                        break
-            for n in range(1,min(8-pos[0]+1, 8-pos[1]+1)):
-                if type(self.tabla[pos[0]+n-1][pos[1]+n-1]) == Empty:
-                    set_temporary.add((pos[0]+n, pos[1]+n))
-                else:
-                    if self.tabla[pos[0]+n-1][pos[1]+n-1].color != jelenlegi_color:
-                        set_temporary.add((pos[0]+n, pos[1]+n))
-                    break
-            for s in range(1,min(pos[0], pos[1])):
-                if type(self.tabla[pos[0]-s-1][pos[1]-s-1]) == Empty:
-                    set_temporary.add((pos[0]-s, pos[1]-s))
-                else:
-                    if self.tabla[pos[0]-s-1][pos[1]-s-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-s, pos[1]-s))
-                        break
-            for z in range(1,min(pos[0], 8-pos[1]+1)):
-                if type(self.tabla[pos[0]-z-1][pos[1]+z-1]) == Empty:
-                    set_temporary.add((pos[0]-z, pos[1]+z))
-                else:
-                    if self.tabla[pos[0]-z-1][pos[1]+z-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-z, pos[1]+z))
-                        break
-            for l in range(1,8-pos[0]):
-                if type(self.tabla[pos[0]+l-1][pos[1]-1]) == Empty  :
-                    set_temporary.add((pos[0]+l, pos[1]))
-                else:
-                    if self.tabla[pos[0]+l-1][pos[1]-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]+l, pos[1]))
-                        break
-            for t in range(1,pos[0]):
-                if type(self.tabla[pos[0]-t-1][pos[1]-1]) == Empty:
-                    set_temporary.add((pos[0]-t, pos[1]))
-                else:
-                    if self.tabla[pos[0]-t-1][pos[1]-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-t, pos[1]))
-                        break
-            for f in range(1,8-pos[1]):
-                if type(self.tabla[pos[0]-1][pos[1]+f-1]) == Empty:
-                    set_temporary.add((pos[0], pos[1]+f))
-                else:
-                    if self.tabla[pos[0]-1][pos[1]+f-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0], pos[1]+f))
-                        break
-            for p in range(1,pos[1]):
-                if type(self.tabla[pos[0]-1][pos[1]-p-1]) == Empty:
-                    set_temporary.add((pos[0], pos[1]-p))
-                else:
-                    if self.tabla[pos[0]-1][pos[1]-p-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0], pos[1]-p))
-                        break
-        elif type(piece) == Bishop:
-            for m in range(1,min(8-pos[0]+1, pos[1])):
-                if type(self.tabla[pos[0]+m-1][pos[1]-m-1]) == Empty:
-                    set_temporary.add((pos[0]+m, pos[1]-m))
-                else:
-                    if self.tabla[pos[0]+m-1][pos[1]-m-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]+m, pos[1]-m))
-                        break
-            for n in range(1,min(8-pos[0]+1, 8-pos[1]+1)):
-                if type(self.tabla[pos[0]+n-1][pos[1]+n-1]) == Empty:
-                    set_temporary.add((pos[0]+n, pos[1]+n))
-                else:
-                    if self.tabla[pos[0]+n-1][pos[1]+n-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]+n, pos[1]+n))
-                        break
-            for s in range(1,min(pos[0], pos[1])):
-                if type(self.tabla[pos[0]-s-1][pos[1]-s-1]) == Empty:
-                    set_temporary.add((pos[0]-s, pos[1]-s))
-                else:
-                    if self.tabla[pos[0]-s-1][pos[1]-s-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-s, pos[1]-s))
-                        break
-            for z in range(1,min(pos[0], 8-pos[1]+1)):
-                if type(self.tabla[pos[0]-z-1][pos[1]+z-1]) == Empty:
-                    set_temporary.add((pos[0]-z, pos[1]+z))
-                else:
-                    if self.tabla[pos[0]-z-1][pos[1]+z-1].color == jelenlegi_color:
-                        break
-                    else:
-                        set_temporary.add((pos[0]-z, pos[1]+z))
-                        break
-        elif type(piece) == Knight:
-            iranyok = set()
-            kset = set(product([2,1], repeat = 2))
-            for k in kset:
-                if k[0] != k[1]:
-                    iranyok.add(k)
-            nset = set(product([-2,1], repeat = 2))
-            for n in nset:
-                if n[0] != n[1]:
-                    iranyok.add(n)
-            tset = set(product([-2,-1], repeat = 2))
-            for t in tset:
-                if t[0] != t[1]:
-                    iranyok.add(t)
-            wset = set(product([2,-1], repeat = 2))
-            for w in wset:
-                if w[0] != w[1]:
-                    iranyok.add(w)
-            for irany in iranyok:
-                if irany[0]+pos[0] < 1:
-                    continue
-                elif irany[0]+pos[0] >= 9:
-                    continue
-                elif irany[1]+pos[1] >= 9 :
-                    continue
-                elif irany[1]+pos[1] < 1:
-                    continue
-                elif type(self.tabla[pos[0]+irany[0]-1][pos[1]+irany[1]-1]) == Empty : set_temporary.add((pos[0]+irany[0], pos[1]+irany[1]))
-                elif jelenlegi_color == self.tabla[pos[0]+irany[0]-1][pos[1]+irany[1]-1].color: continue
-                elif jelenlegi_color != self.tabla[pos[0]+irany[0]-1][pos[1]+irany[1]-1].color:
-                        set_temporary.add((pos[0]+irany[0], pos[1]+irany[1]))
-        set1 = set()
-        for i in set_temporary:
-
-            set1.add(i)
-        for i in különleges_set_temporary:
-            set1.add(i)
-
-        for k in set_temporary:
-
-            if k[0] < 1:
-                set1.remove(k)
-                continue
-            elif k[0] >= 9:
-                set1.remove(k)
-                continue
-            elif k[1] >= 9 :
-                set1.remove(k)
-                continue
-            elif k[1] < 1:
-                set1.remove(k)
-                continue
-
-
-            elif self.get_piece(pos).color == self.get_piece(k).color:
-                set1.remove(k)
-                continue
-            elif type(piece) == King  :
-                iranyok = set(product([0,1,-1], repeat=2))
-                iranyok.remove((0,0))
-                iranyok_copy = copy.deepcopy(iranyok)
-                for teszt in iranyok_copy:
-                    if k[0]+teszt[0] == 0 or k[0]+teszt[0] == 9 or k[1]+teszt[1] == 0 or k[1]+teszt[1] == 9:
-                        iranyok.remove(teszt)
-                for irany in iranyok:
-                    if self.tabla[k[0]+irany[0]-1][k[1]+irany[1]+-1].color != self.get_piece(pos).color and type(self.tabla[k[0]+irany[0]-1][k[1]+irany[1]+-1]) == King :
-                        set1.remove(k)
-                        continue
-
-        """print (k)
-        print(piece.name)
-        print ("alma")"""
-        return set1
+    def set_empty(self, pos: Position) -> None:
+        self.tabla[pos[0][pos[1]]] = self.empty(pos)
 
     def active_pieces(self, oldal: bool) -> set[tuple[int, int]]:
         active_pieces = set()
